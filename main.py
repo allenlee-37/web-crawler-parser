@@ -1,3 +1,5 @@
+import shutil
+from pathlib import Path
 import re
 from urllib.parse import urljoin
 import requests
@@ -17,8 +19,6 @@ def scrape_korean_spelling(url: str, output_dir: str, html_filename: str = "late
     try:
         os.makedirs(output_dir, exist_ok=True)
 
-        html_file = os.path.join(output_dir, html_filename)
-
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             context = browser.new_context()
@@ -29,9 +29,9 @@ def scrape_korean_spelling(url: str, output_dir: str, html_filename: str = "late
 
             # HTML 저장 (덮어쓰기)
             content_html = page.content()
-            with open(html_file, "w", encoding="utf-8") as f:
+            with open(html_filename, "w", encoding="utf-8") as f:
                 f.write(content_html)
-            print(f"✅ HTML 저장 완료(덮어쓰기): {html_file}")
+            print(f"✅ HTML 저장 완료(덮어쓰기): {html_filename}")
 
             # 모든 테이블 캡처 (1.png, 2.png, ...)
             tables = page.query_selector_all("div.contArea#printBox table")
@@ -54,11 +54,12 @@ def scrape_korean_spelling(url: str, output_dir: str, html_filename: str = "late
 # scrape_korean_spelling("https://korean.go.kr/kornorms/regltn/regltnView.do#a177", "./results")
 
 
-def save_to_jsonl(kt_meta):
+def save_to_jsonl(kt_meta, output_dir):
     import json
     # kt_meta가 dict가 아니면 to_dict()로 변환
     data = kt_meta.to_dict() if hasattr(kt_meta, "to_dict") else kt_meta
-    with open(kt_meta.data_file, "w", encoding="utf-8") as f:
+    save_path = f"{output_dir}/{kt_meta.data_file}"
+    with open(save_path, "w", encoding="utf-8") as f:
         f.write(json.dumps(data, ensure_ascii=False) + "\n")
 
 def remove_empty_values(d):
@@ -188,7 +189,7 @@ class KTMeta:
         return soup.find('div', class_='contArea', id='printBox')
 
     def get_data_file(self):
-        return f"{self.output_dir}/{self.category_main}_{self.data_author}_{int(self.data_id):02d}_{self.data_title}.jsonl"
+        return f"{self.category_main}_{self.data_author}_{int(self.data_id):02d}_{self.data_title}.jsonl"
     
     def get_data_title(self):
         soup = BeautifulSoup(self.html_content, 'html.parser')
@@ -209,7 +210,8 @@ class KTMeta:
         return result
 
     def get_content(self, base_url="https://korean.go.kr/"):
-        img_save_dir = f"{self.output_dir}/images/{int(self.data_id):02d}/image"
+        content_save_dir = f"{self.output_dir}/images/{int(self.data_id):02d}"
+        img_save_dir = f"{content_save_dir}/image"
         html = self.main_content()
         if html is None:
             return ""
@@ -219,9 +221,11 @@ class KTMeta:
         tags = list(soup.find_all(['img', 'table']))
         content_meta = {}
 
+        table_id = 1
         for idx, tag in enumerate(tags, 1):
             filename = ""
-            tag_name = f"tag_{self.data_id:04d}_{idx:04d}"
+            
+            tag_name = f"tag_{int(self.data_id):04d}_{idx:04d}"
             if tag.name == "img":
                 src = tag.get('src', '').split(';')[0]
                 ext = os.path.splitext(src)[-1] or ".png"
@@ -236,7 +240,7 @@ class KTMeta:
 
                     img_meta = ImgMeta(
                         type="image",
-                        file_name=save_path,
+                        file_name=str(Path(*Path(save_path).parts[1:])),
                         img_size={"width": tag.get("width"), "height": tag.get("height")},
                         bbox={},
                         title=tag.get("title", ""),
@@ -250,9 +254,23 @@ class KTMeta:
                     print("ImgMeta error:", e)
                 tag.replace_with(f" {tag_name} ")
             elif tag.name == "table":
+                # 기존 파일 경로
+                old_table_img_path = f"{self.output_dir}/{table_id}.png"
+
+                # 새 디렉토리 경로
+                new_table_img_save_dir = f"{content_save_dir}/table/"
+                os.makedirs(new_table_img_save_dir, exist_ok=True)  # 디렉토리 없으면 생성
+
+                # 새 파일 이름 지정
+                new_file_name = f"{tag_name}.png"
+                new_table_img_path = os.path.join(new_table_img_save_dir, new_file_name)
+
+                # 파일 이동 및 이름 변경
+                shutil.move(old_table_img_path, new_table_img_path)
+
                 table_meta = TableMeta(
                         type="table",
-                        file_name=filename,
+                        file_name = str(Path(*Path(new_table_img_path).parts[1:])),
                         img_size={"width": tag.get("width"), "height": tag.get("height")},
                         bbox={},
                         text=str(tag),
@@ -261,6 +279,7 @@ class KTMeta:
                 )
                 meta = table_meta.to_dict()
                 tag.replace_with(f" {tag_name} ")
+                table_id += 1
             content_meta[tag_name] = meta
 
         self.content_meta = content_meta
@@ -309,7 +328,7 @@ def main():
         )
     # print(kt_meta.to_dict()['content'])
 
-    save_to_jsonl(kt_meta)
+    save_to_jsonl(kt_meta, output_dir)
 
 if __name__ == "__main__":
     main()

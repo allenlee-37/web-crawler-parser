@@ -1,4 +1,7 @@
 /images
+/image
 *.html
 *.jsonl
 *.json
+*.png
+*.gif
