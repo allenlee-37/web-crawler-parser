@@ -1,3 +1,7 @@
+import re
+from urllib.parse import urljoin
+import requests
+import os
 from collections import defaultdict
 from playwright.sync_api import sync_playwright
 import json
@@ -33,6 +37,14 @@ def scrape_korean_spelling(url: str, output_file: str) -> str:
         print(f"❌ 오류 발생: {e}")
 
 
+def save_to_jsonl(kt_meta, file_path="output.jsonl"):
+    import json
+    # kt_meta가 dict가 아니면 to_dict()로 변환
+    data = kt_meta.to_dict() if hasattr(kt_meta, "to_dict") else kt_meta
+    with open(file_path, "w", encoding="utf-8") as f:
+        f.write(json.dumps(data, ensure_ascii=False) + "\n")
+
+
 class KTMeta:
     """
     KT 데이터 메타 정보를 저장하는 클래스.
@@ -48,7 +60,7 @@ class KTMeta:
         category_main (str): 대분류 
         category_sub (str): 상세 분류
         data_type (list): 데이터 유형 ["text", "image", "table"]
-        collected_Date (str): 수집 일자
+        collected_date (str): 수집 일자
         data_author (str): 저자/제작자/채널명
         personal_filtering (bool): 개인정보 필터링 여부
         content (str): 내용 (tag 정보를 content_meta에 기록)
@@ -70,8 +82,6 @@ class KTMeta:
     ]
 
     def __init__(self, html_content, **kwargs):
-        self.html_content = html_content
-
         for field in self.default_fields:
             if field == "data_type":
                 default = []
@@ -82,46 +92,143 @@ class KTMeta:
             else:
                 default = ""
             setattr(self, field, kwargs.get(field, default))
+        # 제일 먼저 초기화
+        self.html_content = html_content
 
+        self.data_title = self.get_data_title()
+        self.data_type = self.get_data_type()
+        self.data_file = self.get_data_file()
+        
+        # 뽑아낼 컨텐츠
+        self.content = self.get_content()
 
     def to_dict(self):
+        # meta dict 으로 변환한다
         meta_dict = {field: getattr(self, field) for field in self.default_fields}
-        meta_dict["data_title"] = self.get_data_title()
         return meta_dict
 
     def __repr__(self):
         return str(self.to_dict())
     
+    def main_content(self):
+        soup = BeautifulSoup(self.html_content, 'html.parser')
+        return soup.find('div', class_='contArea', id='printBox')
+
+    def get_data_file(self):
+        return f"{self.category_main}_{self.data_author}_{int(self.data_id):02d}_{self.data_title}.jsonl"
+    
     def get_data_title(self):
         soup = BeautifulSoup(self.html_content, 'html.parser')
         return soup.title.string if soup.title else ""
-        
-        
-def save_to_jsonl(result):
-    ...
+    
+    def get_data_type(self):
+        content = self.main_content()
+        result = []
+        if content is None:
+            return
+        soup = BeautifulSoup(str(content), 'html.parser')
+        if soup.get_text(strip=True):
+            result.append("text")
+        if soup.find('img', src=True):
+            result.append("image")
+        if soup.find('table'):
+            result.append("table")
+        return result
 
+    def get_content(self, base_url="https://korean.go.kr/"):
+        img_save_dir = f"images/{int(self.data_id):02d}/image"
+        html = self.main_content()
+        if html is None:
+            return ""
+        soup = BeautifulSoup(str(html), 'html.parser')
+        os.makedirs(img_save_dir, exist_ok=True)
 
-def read_html_as_text(file_path):
-    with open(file_path, "r", encoding="utf-8") as f:
-        html_text = f.read()
-    return html_text
+        tags = list(soup.find_all(['img', 'table']))
+        content_meta = {}
+
+        for idx, tag in enumerate(tags, 1):
+            tag_name = f"tag_{idx:04d}"
+            if tag.name == "img":
+                src = tag.get('src', '').split(';')[0]
+                ext = os.path.splitext(src)[-1] or ".png"
+                filename = f"{tag_name}{ext}"
+                save_path = os.path.join(img_save_dir, filename)
+                img_url = urljoin(base_url, src)
+                try:
+                    resp = requests.get(img_url, timeout=10)
+                    resp.raise_for_status()
+                    with open(save_path, "wb") as f:
+                        f.write(resp.content)
+                    meta = {
+                        "type": "img",
+                        "file_name": filename,
+                        "url": img_url
+                    }
+                except Exception as e:
+                    print(f"이미지 저장 실패: {img_url} ({e})")
+                    meta = {
+                        "type": "img",
+                        "file_name": None,
+                        "url": img_url
+                    }
+                tag.replace_with(tag_name)
+            elif tag.name == "table":
+                meta = {
+                    "type": "table",
+                    "file_name": None,
+                    "url": None,
+                    "html": str(tag)
+                }
+                tag.replace_with(tag_name)
+            content_meta[tag_name] = meta
+
+        self.content_meta = content_meta
+
+        content = str(soup.get_text())
+        content = re.sub(r'\n{3,}', '\n\n', content).strip()
+        content = re.sub(r'\s*([.…]{2,})\s*', r'\1', content)
+        content = re.sub(r'(\w)…(\w)', r'\1 … \2', content)
+        content = re.sub(r'[ \t\u00A0\u2000-\u200B\u202F\u205F\u3000]+', ' ', content)
+
+        return content
+
+    # content_meta: tag로 전환된 것의 정보 저장 (이미지와 테이블로 분리)
+
+    # content_meta의 이미지 처리 부분
+
+    # content_meta의 테이블 처리 부분
+
 
 
 def main():
-    # html_content = scrape_korean_spelling(
-    #     url="https://korean.go.kr/kornorms/regltn/regltnView.do#a",
-    #     output_file="korean_spellings_raw.html")
-    html_path = "korean_spellings_raw.html"
-    html_content = read_html_as_text(html_path)
+    html_file_name = "한글 맞춤법.html"
+    data_id = 1
+    url="https://korean.go.kr/kornorms/regltn/regltnView.do#a"
 
+    html_content = scrape_korean_spelling(
+        url=url,
+        output_file=html_file_name
+        )
+    
     kt_meta = KTMeta(
         html_content=html_content,
-        data_id="1",
-        data_file="한글_맞춤법.jsonl",
-        data_source="한국어 어문 규범"
+        data_id=data_id,
+        data_file="",
+        data_source="한국어 어문 규범",
+        source_url=url, # 필수 x
+        category_main="인문",
+        category_sub="언어", # 필수 x
+        data_type=[],
+        collected_date="2025.08.12",
+        data_author="국립국어원", # 필수 x
+        personal_filtering=False, # 필수 x
+        copyright="공공누리1유형",
+        add_info={},
         )
-    print(kt_meta.to_dict)
+    # print(kt_meta.to_dict()['content'])
 
+    save_to_jsonl(kt_meta, kt_meta.data_file)
+    # jsonl로 저장하는 단계
     # save_to_jsonl(kt_meta)
 
 if __name__ == "__main__":
