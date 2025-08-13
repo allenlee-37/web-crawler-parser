@@ -6,28 +6,42 @@ from collections import defaultdict
 from playwright.sync_api import sync_playwright
 import json
 from bs4 import BeautifulSoup
+from dataclasses import dataclass, field, asdict, fields
+from collections import defaultdict
 
 
-def scrape_korean_spelling(url: str, output_file: str) -> str: 
+import os
+from playwright.sync_api import sync_playwright
+
+def scrape_korean_spelling(url: str, output_dir: str, html_filename: str = "latest.html") -> str:
     try:
+        os.makedirs(output_dir, exist_ok=True)
+
+        html_file = os.path.join(output_dir, html_filename)
+
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             context = browser.new_context()
             page = context.new_page()
 
-            # 페이지 접속 및 네트워크 안정 상태까지 대기
             page.goto(url, wait_until="networkidle", timeout=60000)
-
-            # 'div.contArea#printBox' 셀렉터가 로드될 때까지 대기
             page.wait_for_selector("div.contArea#printBox", timeout=15000)
 
-            # HTML로 저장
-            content_html = page.content() if page else ""
-
-            with open(output_file, "w", encoding="utf-8") as f:
+            # HTML 저장 (덮어쓰기)
+            content_html = page.content()
+            with open(html_file, "w", encoding="utf-8") as f:
                 f.write(content_html)
+            print(f"✅ HTML 저장 완료(덮어쓰기): {html_file}")
 
-            print(f"✅ HTML 데이터 수집 완료: {output_file}")
+            # 모든 테이블 캡처 (1.png, 2.png, ...)
+            tables = page.query_selector_all("div.contArea#printBox table")
+            if tables:
+                for idx, table in enumerate(tables, start=1):
+                    img_file = os.path.join(output_dir, f"{idx}.png")
+                    table.screenshot(path=img_file)
+                    print(f"📸 테이블 {idx} 캡처 완료: {img_file}")
+            else:
+                print("❌ 테이블을 찾을 수 없습니다.")
 
             browser.close()
 
@@ -36,13 +50,73 @@ def scrape_korean_spelling(url: str, output_file: str) -> str:
     except Exception as e:
         print(f"❌ 오류 발생: {e}")
 
+# 예시 실행
+# scrape_korean_spelling("https://korean.go.kr/kornorms/regltn/regltnView.do#a177", "./results")
 
-def save_to_jsonl(kt_meta, file_path="output.jsonl"):
+
+def save_to_jsonl(kt_meta):
     import json
     # kt_meta가 dict가 아니면 to_dict()로 변환
     data = kt_meta.to_dict() if hasattr(kt_meta, "to_dict") else kt_meta
-    with open(file_path, "w", encoding="utf-8") as f:
+    with open(kt_meta.data_file, "w", encoding="utf-8") as f:
         f.write(json.dumps(data, ensure_ascii=False) + "\n")
+
+def remove_empty_values(d):
+    return {k: v for k, v in d.items() if (k == "info" or v not in (None, "", [], {}, set()))}
+
+def clean_img_size(d):
+    if "img_size" in d and d["img_size"] == {"width": None, "height": None}:
+        del d["img_size"]
+    return d
+
+@dataclass
+class ImgMeta:
+    type: str = "" # tag 유형 (image, table, chart, formula, code, footnote, audio)
+    file_name: str = ""
+    img_size: dict = field(default_factory=dict)
+    bbox: dict = field(default_factory=dict)
+    title: str = ""
+    caption: str = ""
+    info: str = ""    
+
+    def to_dict(self):
+        data = {
+            "type": self.type,
+            "file_name": self.file_name,
+            "img_size": self.img_size,
+            "bbox": self.bbox,
+            "title": self.title,
+            "caption": self.caption,
+            "info": self.info,
+            }
+        processed_data = remove_empty_values(data)
+        result_dict = clean_img_size(processed_data)
+        return result_dict
+
+
+@dataclass
+class TableMeta:
+    type: str
+    file_name: str 
+    img_size: dict
+    bbox: dict
+    text: str
+    info: str
+    caption: str 
+    
+    def to_dict(self):
+        data = {
+            "type": self.type,
+            "file_name": self.file_name,
+            "img_size": self.img_size,
+            "bbox": self.bbox,
+            "text": self.text,
+            "info": self.info,
+            "caption": self.caption,
+            }
+        processed_data = remove_empty_values(data)
+        result_dict = clean_img_size(processed_data)
+        return result_dict
 
 
 class KTMeta:
@@ -82,24 +156,23 @@ class KTMeta:
     ]
 
     def __init__(self, html_content, **kwargs):
-        for field in self.default_fields:
-            if field == "data_type":
-                default = []
-            elif field in ["content_meta", "add_info"]:
-                default = {}
-            elif field == "personal_filtering":
-                default = False
-            else:
-                default = ""
-            setattr(self, field, kwargs.get(field, default))
-        # 제일 먼저 초기화
         self.html_content = html_content
+        self.data_id = str(kwargs.get("data_id"))
+        self.data_source = kwargs.get("data_source")
+        self.source_url = kwargs.get("source_url")  # ← 추가
+        self.category_main = kwargs.get("category_main")
+        self.category_sub = kwargs.get("category_sub")
+        self.data_type = kwargs.get("data_type")
+        self.collected_date = kwargs.get("collected_date")
+        self.data_author = kwargs.get("data_author")
+        self.personal_filtering = kwargs.get("personal_filtering")
+        self.copyright = kwargs.get("copyright")
+        self.add_info = kwargs.get("add_info")
+        self.output_dir = kwargs.get("output_dir")
 
         self.data_title = self.get_data_title()
         self.data_type = self.get_data_type()
         self.data_file = self.get_data_file()
-        
-        # 뽑아낼 컨텐츠
         self.content = self.get_content()
 
     def to_dict(self):
@@ -115,7 +188,7 @@ class KTMeta:
         return soup.find('div', class_='contArea', id='printBox')
 
     def get_data_file(self):
-        return f"{self.category_main}_{self.data_author}_{int(self.data_id):02d}_{self.data_title}.jsonl"
+        return f"{self.output_dir}/{self.category_main}_{self.data_author}_{int(self.data_id):02d}_{self.data_title}.jsonl"
     
     def get_data_title(self):
         soup = BeautifulSoup(self.html_content, 'html.parser')
@@ -136,7 +209,7 @@ class KTMeta:
         return result
 
     def get_content(self, base_url="https://korean.go.kr/"):
-        img_save_dir = f"images/{int(self.data_id):02d}/image"
+        img_save_dir = f"{self.output_dir}/images/{int(self.data_id):02d}/image"
         html = self.main_content()
         if html is None:
             return ""
@@ -147,7 +220,8 @@ class KTMeta:
         content_meta = {}
 
         for idx, tag in enumerate(tags, 1):
-            tag_name = f"tag_{idx:04d}"
+            filename = ""
+            tag_name = f"tag_{self.data_id:04d}_{idx:04d}"
             if tag.name == "img":
                 src = tag.get('src', '').split(';')[0]
                 ext = os.path.splitext(src)[-1] or ".png"
@@ -159,27 +233,34 @@ class KTMeta:
                     resp.raise_for_status()
                     with open(save_path, "wb") as f:
                         f.write(resp.content)
-                    meta = {
-                        "type": "img",
-                        "file_name": filename,
-                        "url": img_url
-                    }
+
+                    img_meta = ImgMeta(
+                        type="image",
+                        file_name=save_path,
+                        img_size={"width": tag.get("width"), "height": tag.get("height")},
+                        bbox={},
+                        title=tag.get("title", ""),
+                        caption=tag.get("caption", ""),
+                        info=tag.get("info", ""),
+                        )
+                    meta = img_meta.to_dict()
+
                 except Exception as e:
-                    print(f"이미지 저장 실패: {img_url} ({e})")
-                    meta = {
-                        "type": "img",
-                        "file_name": None,
-                        "url": img_url
-                    }
-                tag.replace_with(tag_name)
+                    meta = {"file_error"}
+                    print("ImgMeta error:", e)
+                tag.replace_with(f" {tag_name} ")
             elif tag.name == "table":
-                meta = {
-                    "type": "table",
-                    "file_name": None,
-                    "url": None,
-                    "html": str(tag)
-                }
-                tag.replace_with(tag_name)
+                table_meta = TableMeta(
+                        type="table",
+                        file_name=filename,
+                        img_size={"width": tag.get("width"), "height": tag.get("height")},
+                        bbox={},
+                        text=str(tag),
+                        info="html",
+                        caption=tag.get("caption", ""),
+                )
+                meta = table_meta.to_dict()
+                tag.replace_with(f" {tag_name} ")
             content_meta[tag_name] = meta
 
         self.content_meta = content_meta
@@ -201,19 +282,19 @@ class KTMeta:
 
 
 def main():
-    html_file_name = "한글 맞춤법.html"
+    output_dir = "tester"
     data_id = 1
     url="https://korean.go.kr/kornorms/regltn/regltnView.do#a"
 
     html_content = scrape_korean_spelling(
         url=url,
-        output_file=html_file_name
+        output_dir=output_dir
         )
     
     kt_meta = KTMeta(
         html_content=html_content,
         data_id=data_id,
-        data_file="",
+        # data_file="",
         data_source="한국어 어문 규범",
         source_url=url, # 필수 x
         category_main="인문",
@@ -224,12 +305,11 @@ def main():
         personal_filtering=False, # 필수 x
         copyright="공공누리1유형",
         add_info={},
+        output_dir=output_dir
         )
     # print(kt_meta.to_dict()['content'])
 
-    save_to_jsonl(kt_meta, kt_meta.data_file)
-    # jsonl로 저장하는 단계
-    # save_to_jsonl(kt_meta)
+    save_to_jsonl(kt_meta)
 
 if __name__ == "__main__":
     main()
