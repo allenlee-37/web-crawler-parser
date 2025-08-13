@@ -5,6 +5,7 @@ import shutil
 from collections import defaultdict
 from pathlib import Path
 from urllib.parse import urljoin
+from datetime import datetime
 
 import requests
 from bs4 import BeautifulSoup
@@ -258,7 +259,9 @@ def scrape_korean_spelling(url: str, output_dir: str, html_filename: str = "late
 
             # HTML 저장 (덮어쓰기)
             content_html = page.content()
-            with open(html_filename, "w", encoding="utf-8") as f:
+            current_datetime = datetime.now().strftime("%Y.%m.%d %H:%M:%S")
+
+            with open(f"{output_dir}_{html_filename}_{current_datetime}.html", "w", encoding="utf-8") as f:
                 f.write(content_html)
             print(f"✅ HTML 저장 완료(덮어쓰기): {html_filename}")
 
@@ -309,6 +312,7 @@ def main():
     data_id = 1
     url="https://korean.go.kr/kornorms/regltn/regltnView.do#a"
 
+    # url을 꺼내서 저장해주기도 합니다. 
     html_content = scrape_korean_spelling(
         url=url,
         output_dir=output_dir
