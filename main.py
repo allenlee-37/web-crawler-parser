@@ -1,78 +1,43 @@
-import shutil
-from pathlib import Path
-import re
-from urllib.parse import urljoin
-import requests
-import os
-from collections import defaultdict
-from playwright.sync_api import sync_playwright
 import json
-from bs4 import BeautifulSoup
-from dataclasses import dataclass, field, asdict, fields
-from collections import defaultdict
-
-
 import os
+import re
+import shutil
+from collections import defaultdict
+from pathlib import Path
+from urllib.parse import urljoin
+
+import requests
+from bs4 import BeautifulSoup
+from dataclasses import dataclass, field
 from playwright.sync_api import sync_playwright
 
-def scrape_korean_spelling(url: str, output_dir: str, html_filename: str = "latest.html") -> str:
-    try:
-        os.makedirs(output_dir, exist_ok=True)
 
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            context = browser.new_context()
-            page = context.new_page()
-
-            page.goto(url, wait_until="networkidle", timeout=60000)
-            page.wait_for_selector("div.contArea#printBox", timeout=15000)
-
-            # HTML 저장 (덮어쓰기)
-            content_html = page.content()
-            with open(html_filename, "w", encoding="utf-8") as f:
-                f.write(content_html)
-            print(f"✅ HTML 저장 완료(덮어쓰기): {html_filename}")
-
-            # 모든 테이블 캡처 (1.png, 2.png, ...)
-            tables = page.query_selector_all("div.contArea#printBox table")
-            if tables:
-                for idx, table in enumerate(tables, start=1):
-                    img_file = os.path.join(output_dir, f"{idx}.png")
-                    table.screenshot(path=img_file)
-                    print(f"📸 테이블 {idx} 캡처 완료: {img_file}")
-            else:
-                print("❌ 테이블을 찾을 수 없습니다.")
-
-            browser.close()
-
-            return content_html
-
-    except Exception as e:
-        print(f"❌ 오류 발생: {e}")
-
-# 예시 실행
-# scrape_korean_spelling("https://korean.go.kr/kornorms/regltn/regltnView.do#a177", "./results")
-
-
-def save_to_jsonl(kt_meta, output_dir):
-    import json
-    # kt_meta가 dict가 아니면 to_dict()로 변환
-    data = kt_meta.to_dict() if hasattr(kt_meta, "to_dict") else kt_meta
-    save_path = f"{output_dir}/{kt_meta.data_file}"
-    with open(save_path, "w", encoding="utf-8") as f:
-        f.write(json.dumps(data, ensure_ascii=False) + "\n")
-
-def remove_empty_values(d):
+# ====== 유틸리티 =======
+def remove_empty_values(d: dict) -> dict:
+    """빈 값의 키를 삭제합니다
+    
+    info key는 데이터 정합성 검사에 필요하여 제외
+    """
     return {k: v for k, v in d.items() if (k == "info" or v not in (None, "", [], {}, set()))}
 
-def clean_img_size(d):
+def clean_img_size(d: dict) -> dict:
+    """이미지 사이즈가 발견되지 않을 경우 key 값에서 삭제합니다.
+    """
     if "img_size" in d and d["img_size"] == {"width": None, "height": None}:
         del d["img_size"]
     return d
 
+
+# ====== 데이터 모델 클래스 ======  
 @dataclass
-class ImgMeta:
-    type: str = "" # tag 유형 (image, table, chart, formula, code, footnote, audio)
+class ImgMeta:  
+    """HTML img 태그의 메타데이터를 저장하는 데이터 클래스.
+    
+    웹 크롤링 시 수집된 이미지 정보를 구조화하여 저장하고,
+
+    JSONL 형태로 변환하기 위한 메타데이터를 관리합니다.
+    """
+    type: str = ""
     file_name: str = ""
     img_size: dict = field(default_factory=dict)
     bbox: dict = field(default_factory=dict)
@@ -80,7 +45,11 @@ class ImgMeta:
     caption: str = ""
     info: str = ""    
 
-    def to_dict(self):
+    def to_dict(self) -> dict:
+        """객체를 딕셔너리로 변환하여 JSONL 저장에 적합한 형태로 반환.
+
+        빈 값 제거 및 이미지 크기 정보 정리를 수행합니다.
+        """
         data = {
             "type": self.type,
             "file_name": self.file_name,
@@ -89,14 +58,15 @@ class ImgMeta:
             "title": self.title,
             "caption": self.caption,
             "info": self.info,
-            }
+        }
         processed_data = remove_empty_values(data)
         result_dict = clean_img_size(processed_data)
         return result_dict
 
-
 @dataclass
 class TableMeta:
+    """HTML table 태그의 메타데이터를 저장하는 데이터 클래스.
+    """
     type: str
     file_name: str 
     img_size: dict
@@ -120,35 +90,10 @@ class TableMeta:
         return result_dict
 
 
+# ====== KT meta 클래스 ======
 class KTMeta:
+    """scraping된 문서의 메타데이터를 저장하는 데이터 클래스.
     """
-    KT 데이터 메타 정보를 저장하는 클래스.
-
-    각 데이터 항목의 메타 정보를 객체로 관리하며, to_dict() 메서드를 통해 딕셔너리로 변환할 수 있습니다.
-
-    Attributes:
-        data_id (str): 데이터 고유 ID
-        data_file (str): 데이터 파일명 (예: datafile.jsonl)
-        data_title (str): 데이터명 (컨텐츠 제목)
-        data_source (str): 데이터 출처
-        source_url (str): 출처 상세 URL
-        category_main (str): 대분류 
-        category_sub (str): 상세 분류
-        data_type (list): 데이터 유형 ["text", "image", "table"]
-        collected_date (str): 수집 일자
-        data_author (str): 저자/제작자/채널명
-        personal_filtering (bool): 개인정보 필터링 여부
-        content (str): 내용 (tag 정보를 content_meta에 기록)
-        content_meta (dict): content와 conversations 내의 tag 정보를 기록
-        copyright (str): 데이터의 저작권 정보
-        add_info (dict): 데이터의 부가적인 메타 정보
-
-    Example:
-        kt_meta = KTMeta(data_id="1", data_title="예시", content="본문")
-        print(kt_meta)
-        print(kt_meta.to_dict())
-    """
-
     default_fields = [
         "data_id", "data_file", "data_title", "data_source", "source_url",
         "category_main", "category_sub", "data_type", "collected_date",
@@ -292,16 +237,75 @@ class KTMeta:
 
         return content
 
-    # content_meta: tag로 전환된 것의 정보 저장 (이미지와 테이블로 분리)
 
-    # content_meta의 이미지 처리 부분
+# ====== 기능 함수 ======
+def scrape_korean_spelling(url: str, output_dir: str, html_filename: str = "latest.html") -> str:
+    """한국어 어문 규범 웹페이지를 스크래핑하여 HTML과 테이블 이미지를 수집합니다.
+    
+    Playwright를 사용하여 지정된 URL의 웹페이지에 접속하고,
+    HTML 콘텐츠를 저장한 후 페이지 내 모든 테이블을 스크린샷으로 캡처합니다.
+    """
+    try:
+        os.makedirs(output_dir, exist_ok=True)
 
-    # content_meta의 테이블 처리 부분
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context()
+            page = context.new_page()
+
+            page.goto(url, wait_until="networkidle", timeout=60000)
+            page.wait_for_selector("div.contArea#printBox", timeout=15000)
+
+            # HTML 저장 (덮어쓰기)
+            content_html = page.content()
+            with open(html_filename, "w", encoding="utf-8") as f:
+                f.write(content_html)
+            print(f"✅ HTML 저장 완료(덮어쓰기): {html_filename}")
+
+            # 모든 테이블 캡처 (1.png, 2.png, ...)
+            tables = page.query_selector_all("div.contArea#printBox table")
+            if tables:
+                for idx, table in enumerate(tables, start=1):
+                    img_file = os.path.join(output_dir, f"{idx}.png")
+                    table.screenshot(path=img_file)
+                    print(f"📸 테이블 {idx} 캡처 완료: {img_file}")
+            else:
+                print("❌ 테이블을 찾을 수 없습니다.")
+
+            browser.close()
+
+            return content_html
+
+    except Exception as e:
+        print(f"❌ 오류 발생: {e}")
 
 
+def save_to_jsonl(kt_meta, output_dir):
+    """KTMeta 객체를 JSONL 형식으로 파일에 저장합니다.
+    
+    KTMeta 객체의 메타데이터를 딕셔너리로 변환한 후,
+    JSON Lines 형식으로 지정된 디렉토리에 저장합니다.
+    파일명은 KTMeta.data_file 속성에서 자동으로 생성됩니다.
+    
+    Args:
+        kt_meta (KTMeta): 저장할 메타데이터를 포함한 KTMeta 객체
+        output_dir (str): JSONL 파일을 저장할 디렉토리 경로
+        
+    Note:
+        - 파일은 UTF-8 인코딩으로 저장됩니다
+        - JSON 출력 시 ensure_ascii=False로 한글 문자를 그대로 유지합니다
+        - 기존 파일이 있으면 덮어쓰기됩니다
+    """
+    # kt_meta가 dict가 아니면 to_dict()로 변환
+    data = kt_meta.to_dict() if hasattr(kt_meta, "to_dict") else kt_meta
+    save_path = f"{output_dir}/{kt_meta.data_file}"
+    with open(save_path, "w", encoding="utf-8") as f:
+        f.write(json.dumps(data, ensure_ascii=False) + "\n")
 
+
+# ====== main 함수 및 실행부 ======
 def main():
-    output_dir = "tester"
+    output_dir = "한글 맞춤법"
     data_id = 1
     url="https://korean.go.kr/kornorms/regltn/regltnView.do#a"
 
@@ -313,7 +317,6 @@ def main():
     kt_meta = KTMeta(
         html_content=html_content,
         data_id=data_id,
-        # data_file="",
         data_source="한국어 어문 규범",
         source_url=url, # 필수 x
         category_main="인문",
@@ -326,9 +329,9 @@ def main():
         add_info={},
         output_dir=output_dir
         )
-    # print(kt_meta.to_dict()['content'])
 
     save_to_jsonl(kt_meta, output_dir)
+
 
 if __name__ == "__main__":
     main()
