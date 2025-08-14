@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "KT-crawler-meta-parser"
+version = "0.1.0"
+description = "파싱 및 KT 메타 변환 프로그램"
+readme = "README.md"
+license = {text="MIT"}
+authors = [
+    {name = "Allen Lee", email = "watersurface37@gmail.com"}
+]
+keywords = ["crawler", "korean", "web-scraping", "playwright", "KT", "parser", "KT-meta"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3"
+]
+requires-python = ">=3.8"
+dependencies = [
+    "requests>=2.28.0",
+    "beautifulsoup4>=4.11.0",
+    "playwright>=1.30.0",
+    "lxml>=4.9.0",
+]
+
+[project.scripts]
+kt-crawler = "src.main:main"
+korean-crawler = "src.main:main"
+
+[project.urls]
+Homepage = "https://github.com/username/KT-crawler-meta-parser"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["*"]
+exclude = ["output"]
