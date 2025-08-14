@@ -1,0 +1,12 @@
+# config.yaml
+url:
+  한글 맞춤법: https://korean.go.kr/kornorms/regltn/regltnView.do#a
+  표준어 규정: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0002#a
+  외래어 표기법: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0003#a
+  국어의 로마자 표기법: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0003#a
+data_source: 한국어 어문 규범
+category_main: 인문
+category_sub: 언어
+collected_date: 2025.08.12
+data_author: 국립국어원
+copyright: 공공누리1유형

@@ -1,3 +1,4 @@
+import yaml
 import json
 import os
 import re
@@ -240,35 +241,52 @@ class KTMeta:
 
 
 # ====== 기능 함수 ======
+
 def scrape_korean_spelling(url: str, output_dir: str, html_filename: str = "latest.html") -> str:
-    """한국어 어문 규범 웹페이지를 스크래핑하여 HTML과 테이블 이미지를 수집합니다.
-    
-    Playwright를 사용하여 지정된 URL의 웹페이지에 접속하고,
-    HTML 콘텐츠를 저장한 후 페이지 내 모든 테이블을 스크린샷으로 캡처합니다.
-    """
+    """한국어 어문 규범 웹페이지를 스크래핑하여 HTML과 테이블 이미지를 수집합니다."""
     try:
         os.makedirs(output_dir, exist_ok=True)
 
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
-            context = browser.new_context()
+            context = browser.new_context(
+                viewport={"width": 1920, "height": 1080}  # 비율 고정
+            )
             page = context.new_page()
 
             page.goto(url, wait_until="networkidle", timeout=60000)
+
+            # 메인 영역 로드 대기
             page.wait_for_selector("div.contArea#printBox", timeout=15000)
 
-            # HTML 저장 (덮어쓰기)
+            # 화면 비율/확대 고정
+            page.evaluate("document.body.style.zoom = '100%'")
+
+            # 드롭다운/팝업/툴팁 숨기기
+            page.evaluate("""
+            document.querySelectorAll('.dropdown, .popup, .tooltip').forEach(el => {
+                el.style.display = 'none';
+            });
+            """)
+
+            # HTML 저장 (시간 포함 파일명)
             content_html = page.content()
-            current_datetime = datetime.now().strftime("%Y.%m.%d %H:%M:%S")
+            current_datetime = datetime.now().strftime("%Y%m%d_%H%M%S")
+            html_path = os.path.join(output_dir, f"{html_filename}_{current_datetime}.html")
 
-            with open(f"{output_dir}_{html_filename}_{current_datetime}.html", "w", encoding="utf-8") as f:
+            with open(html_path, "w", encoding="utf-8") as f:
                 f.write(content_html)
-            print(f"✅ HTML 저장 완료(덮어쓰기): {html_filename}")
+            print(f"✅ HTML 저장 완료: {html_path}")
 
-            # 모든 테이블 캡처 (1.png, 2.png, ...)
+            # 테이블 캡처
             tables = page.query_selector_all("div.contArea#printBox table")
             if tables:
                 for idx, table in enumerate(tables, start=1):
+                    # 테이블 로드 완료 대기 (행 개수가 1 이상일 때)
+                    page.wait_for_function(
+                        "(el) => el.rows && el.rows.length > 0", arg=table
+                    )
+
                     img_file = os.path.join(output_dir, f"{idx}.png")
                     table.screenshot(path=img_file)
                     print(f"📸 테이블 {idx} 캡처 완료: {img_file}")
@@ -276,7 +294,6 @@ def scrape_korean_spelling(url: str, output_dir: str, html_filename: str = "late
                 print("❌ 테이블을 찾을 수 없습니다.")
 
             browser.close()
-
             return content_html
 
     except Exception as e:
@@ -308,6 +325,35 @@ def save_to_jsonl(kt_meta, output_dir):
 
 # ====== main 함수 및 실행부 ======
 def main():
+    with open("config.yaml", "r", encoding="utf-8") as f:
+        config = yaml.safe_load(f)
+
+    for idx, (page_name, url) in enumerate(config['url'].items()):
+        output_dir = page_name
+
+        html_content = scrape_korean_spelling(url=url,output_dir=output_dir)
+
+        kt_meta = KTMeta(
+            html_content=html_content,
+            data_id=idx+1,
+            data_source=config['data_source'],
+            source_url=url, # 필수 x
+            category_main=config['category_main'],
+            category_sub=config['category_sub'], # 필수 x
+            data_type=[],
+            collected_date=config['collected_date'],
+            data_author=config['data_author'], # 필수 x
+            personal_filtering=False, # 필수 x
+            copyright=config['copyright'],
+            add_info={},
+            output_dir=output_dir
+            )
+        # print(kt_meta)
+
+        save_to_jsonl(kt_meta, output_dir)
+        # break
+
+    """
     output_dir = "한글 맞춤법"
     data_id = 1
     url="https://korean.go.kr/kornorms/regltn/regltnView.do#a"
@@ -335,6 +381,7 @@ def main():
         )
 
     save_to_jsonl(kt_meta, output_dir)
+    """
 
 
 if __name__ == "__main__":
