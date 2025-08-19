@@ -1,10 +1,10 @@
 # config.yaml
 url: # page_name: url
-  한글 맞춤법: https://korean.go.kr/kornorms/regltn/regltnView.do#a
-  표준어 규정: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0002#a
-  외래어 표기법: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0003#a
-  국어의 로마자 표기법: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0003#a
-data_source: 한국어 어문 규범
+  한글맞춤법: https://korean.go.kr/kornorms/regltn/regltnView.do#a
+  표준어규정: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0002#a
+  외래어표기법: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0003#a
+  국어의로마자표기법: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0003#a
+data_source: 한국어어문규범
 category_main: 인문
 category_sub: 언어
 collected_date: 2025.08.12

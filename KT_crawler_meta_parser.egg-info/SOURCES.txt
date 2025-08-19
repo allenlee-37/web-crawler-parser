@@ -6,5 +6,8 @@ KT_crawler_meta_parser.egg-info/dependency_links.txt
 KT_crawler_meta_parser.egg-info/entry_points.txt
 KT_crawler_meta_parser.egg-info/requires.txt
 KT_crawler_meta_parser.egg-info/top_level.txt
+src/crawler.py
+src/datamodels.py
 src/main.py
+src/metamodel.py
 src/utils.py

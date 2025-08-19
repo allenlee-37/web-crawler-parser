@@ -116,7 +116,7 @@ class KTMeta:
                 except Exception as e:
                     meta = {"file_error"}
                     print("ImgMeta error:", e)
-                tag.replace_with(f" {tag_name} ")
+                tag.replace_with(f" <{tag_name}> ")
             elif tag.name == "table":
                 # 기존 파일 경로
                 old_table_img_path = f"{self.output_dir}/{table_id}.png"
@@ -142,7 +142,7 @@ class KTMeta:
                         caption=tag.get("caption", ""),
                 )
                 meta = table_meta.to_dict()
-                tag.replace_with(f" {tag_name} ")
+                tag.replace_with(f"<{tag_name}> ")
                 table_id += 1
             content_meta[tag_name] = meta
 
