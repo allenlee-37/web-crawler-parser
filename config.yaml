@@ -1,7 +1,7 @@
 # config.yaml
 url: # page_name: url
-  한글맞춤법: https://korean.go.kr/kornorms/regltn/regltnView.do#a
-  표준어규정: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0002#a
+  #한글맞춤법: https://korean.go.kr/kornorms/regltn/regltnView.do#a
+  #표준어규정: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0002#a
   외래어표기법: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0003#a
   국어의로마자표기법: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0003#a
 data_source: 한국어어문규범
