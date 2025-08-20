@@ -1,14 +1,15 @@
 # config.yaml
+# 명명규칙에 따라 정보 입력할 것
 url: # page_name: url
-  #한글맞춤법: https://korean.go.kr/kornorms/regltn/regltnView.do#a
-  #표준어규정: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0002#a
+  한글맞춤법: https://korean.go.kr/kornorms/regltn/regltnView.do#a
+  표준어규정: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0002#a
   외래어표기법: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0003#a
   국어의로마자표기법: https://korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0003#a
-data_source: 한국어어문규범
-category_main: 인문
+category_main: 인문 # 카테고리
+data_author: 국립국어원 # 기관/사이트명
+data_source: 한국어어문규범 #상세정보
 category_sub: 언어
 collected_date: 2025.08.12
-data_author: 국립국어원
 copyright: 공공누리1유형
 output_dir: output
 # 명명규칙: {카테고리}_{기관/사이트명}_{데이터번호의 숫자}_{동일 사이트 내 번호: 2자리}_{상세정보: 간략히 작성}

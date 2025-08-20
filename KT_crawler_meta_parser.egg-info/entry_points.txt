@@ -1,3 +1,0 @@
-[console_scripts]
-korean-crawler = src.main:main
-kt-crawler = src.main:main

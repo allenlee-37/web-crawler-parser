@@ -26,8 +26,7 @@ dependencies = [
 ]
 
 [project.scripts]
-kt-crawler = "src.main:main"
-korean-crawler = "src.main:main"
+webcrawler = "src.main:main"
 
 [project.urls]
 Homepage = "https://github.com/username/KT-crawler-meta-parser"
